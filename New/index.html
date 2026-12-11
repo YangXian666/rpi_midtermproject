@@ -1,0 +1,1126 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Raspberry Pi Motor Control</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 20px;
+    background: #101827;
+    color: #f1f5f9;
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+}
+
+.container {
+    max-width: 1280px;
+    margin: auto;
+}
+
+h1 {
+    margin: 0 0 16px;
+    font-size: 22px;
+}
+
+h2 {
+    margin: 0 0 12px;
+    font-size: 18px;
+}
+
+h3 {
+    margin: 20px 0 4px;
+    font-size: 15px;
+    color: #cbd5e1;
+}
+
+/* 電腦：左邊影像、右邊控制；手機：上下排列 */
+
+.layout {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+    align-items: start;
+}
+
+@media (min-width: 960px) {
+    .layout {
+        grid-template-columns: minmax(0, 1fr) 360px;
+    }
+}
+
+.side {
+    display: grid;
+    gap: 20px;
+}
+
+.panel {
+    background: #1e293b;
+    padding: 20px;
+    border-radius: 12px;
+}
+
+.panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.video {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: contain;
+    background: black;
+    border-radius: 8px;
+}
+
+.status,
+.readout {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 8px 0;
+}
+
+.status > :last-child,
+.readout > :last-child {
+    text-align: right;
+}
+
+.connected {
+    color: #22c55e;
+}
+
+.disconnected {
+    color: #ef4444;
+}
+
+.detail {
+    margin-left: 8px;
+    color: #94a3b8;
+    font-variant-numeric: tabular-nums;
+}
+
+.detail:empty {
+    display: none;
+}
+
+.warning {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #78350f;
+    color: #fde68a;
+    font-size: 14px;
+}
+
+.info {
+    margin: 0 0 16px;
+    color: #94a3b8;
+    font-size: 14px;
+}
+
+/* ===== 鍵盤造型的方向鍵 ===== */
+
+.keys {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    max-width: 300px;
+    margin: 0 auto;
+}
+
+.key {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 76px;
+    padding: 8px;
+    border: none;
+    border-bottom: 5px solid #0f172a;
+    border-radius: 10px;
+    background: #334155;
+    color: white;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: transform 60ms, background-color 60ms;
+}
+
+.key .cap {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.key .label {
+    font-size: 12px;
+    color: #cbd5e1;
+}
+
+.key.pressed,
+.key:active {
+    background: #2563eb;
+    border-bottom-width: 2px;
+    transform: translateY(3px);
+}
+
+.key.pressed .label,
+.key:active .label {
+    color: white;
+}
+
+#forward  { grid-column: 2; grid-row: 1; }
+#left     { grid-column: 1; grid-row: 2; }
+#backward { grid-column: 2; grid-row: 2; }
+#right    { grid-column: 3; grid-row: 2; }
+
+.key.stop {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    flex-direction: row;
+    gap: 10px;
+    min-height: 56px;
+    background: #b91c1c;
+}
+
+.key.stop .cap {
+    font-size: 16px;
+}
+
+.key.stop.pressed,
+.key.stop:active {
+    background: #dc2626;
+}
+
+button:focus-visible {
+    outline: 3px solid #93c5fd;
+    outline-offset: 2px;
+}
+
+input[type=range] {
+    width: 100%;
+    margin: 8px 0;
+}
+
+/* ===== 吸塵器按鈕 ===== */
+
+.cleaner {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 700;
+    color: white;
+    cursor: pointer;
+}
+
+.cleaner-on {
+    background: #16a34a;
+}
+
+.cleaner-off {
+    background: #64748b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .key {
+        transition: none;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Raspberry Pi Control Dashboard</h1>
+
+    <div class="layout">
+
+        <!-- CAMERA PANEL -->
+
+        <div class="panel">
+
+            <div class="panel-head">
+
+                <h2>Live camera</h2>
+
+                <span>
+                    <span id="cameraStatus" class="disconnected">Checking…</span>
+                    <span id="cameraStatusDetail" class="detail"></span>
+                </span>
+
+            </div>
+
+            <!-- src 由下面的程式設定，指向獨立的影像 process -->
+
+            <img
+                id="video"
+                class="video"
+                alt="Webcam video"
+            >
+
+        </div>
+
+
+        <div class="side">
+
+            <!-- MOTOR PANEL -->
+
+            <div class="panel">
+
+                <h2>Drive</h2>
+
+                <p class="info">
+                    Hold W, A, S or D (or a button) to move. Release to stop.
+                    Space stops immediately.
+                </p>
+
+                <div class="keys">
+
+                    <button id="forward" class="key" type="button">
+                        <span class="cap">W</span>
+                        <span class="label">Forward</span>
+                    </button>
+
+                    <button id="left" class="key" type="button">
+                        <span class="cap">A</span>
+                        <span class="label">Left</span>
+                    </button>
+
+                    <button id="backward" class="key" type="button">
+                        <span class="cap">S</span>
+                        <span class="label">Backward</span>
+                    </button>
+
+                    <button id="right" class="key" type="button">
+                        <span class="cap">D</span>
+                        <span class="label">Right</span>
+                    </button>
+
+                    <button id="stop" class="key stop" type="button">
+                        <span class="cap">Space</span>
+                        <span class="label">Stop</span>
+                    </button>
+
+                </div>
+
+                <h3>Speed</h3>
+
+                <input
+                    type="range"
+                    id="speed"
+                    min="0"
+                    max="255"
+                    value="150"
+                >
+
+                <div class="readout">
+                    <span>Speed</span>
+                    <span><span id="speedValue">150</span> / 255</span>
+                </div>
+
+                <div class="readout">
+                    <span>Motor (reported by Arduino)</span>
+                    <strong id="motorState">Waiting…</strong>
+                </div>
+
+            </div>
+
+
+            <!-- CLEANER PANEL -->
+
+            <div class="panel">
+
+                <h2>Cleaner</h2>
+
+                <button
+                    id="cleanerToggle"
+                    class="cleaner cleaner-off"
+                    type="button">
+                    Turn cleaner on
+                </button>
+
+                <div class="readout">
+                    <span>Cleaner (reported by Arduino)</span>
+                    <strong id="cleanerState">Waiting…</strong>
+                </div>
+
+            </div>
+
+
+            <!-- CONNECTION PANEL -->
+
+            <div class="panel">
+
+                <h2>System status</h2>
+
+                <div class="status">
+                    <span>Browser to Pi</span>
+                    <span>
+                        <span id="linkStatus" class="disconnected">Connecting…</span>
+                        <span id="linkStatusDetail" class="detail"></span>
+                    </span>
+                </div>
+
+                <div class="status">
+                    <span>Pi to Arduino</span>
+                    <span>
+                        <span id="arduinoStatus" class="disconnected">Checking…</span>
+                        <span id="arduinoStatusDetail" class="detail"></span>
+                    </span>
+                </div>
+
+                <div class="status">
+                    <span>Webcam</span>
+                    <span>
+                        <span id="cameraStatus2" class="disconnected">Checking…</span>
+                        <span id="cameraStatus2Detail" class="detail"></span>
+                    </span>
+                </div>
+
+                <p id="resetWarning" class="warning" hidden></p>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<script>
+
+// ====================================
+// CONFIGURATION
+// ====================================
+
+// 影像由獨立的 process（ustreamer）提供，埠號和控制伺服器不同
+
+const VIDEO_PORT = {{ video_port }};
+
+// 按住方向鍵時每隔多久重送一次。
+// 伺服器 0.5 秒沒收到就會自動停車。
+
+const KEEPALIVE_MS = 100;
+
+// 超過這個時間沒收到伺服器的狀態，就當作斷線
+
+const STATUS_TIMEOUT_MS = 1000;
+
+// 方向對應。
+// Arduino 程式裡 left/right 函式的命名與實際接線相反，
+// 所以「左轉」送 "R"、「右轉」送 "L"。
+// 如果 A / D 轉的方向不對，把下面 left 和 right 的 command 對調即可。
+
+const DIRECTIONS = {
+
+    forward:  { command: "F", label: "Forward" },
+
+    backward: { command: "B", label: "Backward" },
+
+    left:     { command: "R", label: "Turning left" },
+
+    right:    { command: "L", label: "Turning right" }
+
+};
+
+// 鍵盤對應：用 event.code（實體按鍵位置），不受大小寫影響
+
+const KEY_BINDINGS = {
+
+    KeyW: "forward",
+
+    KeyA: "left",
+
+    KeyS: "backward",
+
+    KeyD: "right"
+
+};
+
+// Arduino 回報的方向代號 → 顯示文字
+
+const COMMAND_LABELS = {};
+
+for (const { command, label } of Object.values(DIRECTIONS)) {
+    COMMAND_LABELS[command] = label;
+}
+
+let socket = null;
+
+let currentDirection = "S";
+
+let speed = 150;
+
+let cleanerOn = false;
+
+let arduinoOk = false;
+
+let activePointer = null;
+
+let keepalive = null;
+
+let lastStatusAt = 0;
+
+let videoWasOnline = true;
+
+// 目前按住的方向鍵，最後按下的優先
+
+const heldKeys = [];
+
+
+// ====================================
+// WEBSOCKET
+// 一條固定的連線，指令保證依序送達。
+// （原本每個指令都是一個新的 HTTP 請求，
+//   按很快時會排隊、延遲，甚至先後順序顛倒。）
+// ====================================
+
+function connect() {
+
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+
+    const ws = new WebSocket(`${scheme}://${location.host}/ws`);
+
+    socket = ws;
+
+    ws.onopen = () => {
+
+        lastStatusAt = performance.now();
+
+        setIndicator("linkStatus", true, "Connected");
+
+    };
+
+    ws.onmessage = (event) => {
+
+        const message = JSON.parse(event.data);
+
+        if (message.type === "status") {
+
+            lastStatusAt = performance.now();
+
+            renderStatus(message);
+
+        } else if (message.type === "pong") {
+
+            const ms = Math.round(performance.now() - message.t);
+
+            setIndicator("linkStatus", true, "Connected", `${ms} ms`);
+
+        }
+
+    };
+
+    ws.onclose = () => {
+
+        if (socket === ws) {
+            handleDisconnect();
+        }
+
+    };
+
+    ws.onerror = () => {
+        ws.close();
+    };
+
+}
+
+
+function handleDisconnect() {
+
+    const ws = socket;
+
+    socket = null;
+
+    if (ws) {
+
+        ws.onclose = null;
+
+        ws.close();
+
+    }
+
+    // 放開所有按鍵。伺服器那邊也會因為收不到訊息而自動停車。
+
+    releaseAll();
+
+    setIndicator("linkStatus", false, "Reconnecting…");
+
+    setIndicator("arduinoStatus", false, "Unknown");
+
+    setIndicator("cameraStatus", false, "Unknown");
+
+    setIndicator("cameraStatus2", false, "Unknown");
+
+    document.getElementById("motorState").textContent = "No connection";
+
+    document.getElementById("cleanerState").textContent = "No connection";
+
+    setTimeout(connect, 1000);
+
+}
+
+
+function send(message) {
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+
+        socket.send(JSON.stringify(message));
+
+    }
+
+}
+
+
+function sendDrive() {
+
+    send({
+        type: "drive",
+        dir: currentDirection,
+        speed: speed
+    });
+
+}
+
+
+// 連線還開著但伺服器沒消息 → 當作斷線處理
+
+setInterval(() => {
+
+    if (
+        socket &&
+        socket.readyState === WebSocket.OPEN &&
+        performance.now() - lastStatusAt > STATUS_TIMEOUT_MS
+    ) {
+        handleDisconnect();
+    }
+
+}, 250);
+
+
+// 每秒量一次瀏覽器 ↔ 樹莓派的來回時間
+
+setInterval(() => {
+
+    send({
+        type: "ping",
+        t: performance.now()
+    });
+
+}, 1000);
+
+
+// ====================================
+// START / STOP MOVEMENT
+// ====================================
+
+function startMotor(name) {
+
+    const { command } = DIRECTIONS[name];
+
+    if (currentDirection === command) {
+        return;
+    }
+
+    currentDirection = command;
+
+    // 方向一改變就立刻送出
+
+    sendDrive();
+
+    if (!keepalive) {
+
+        keepalive = setInterval(() => {
+
+            // 網路塞住時不要一直堆積舊訊息；
+            // 伺服器收不到就會自動停車
+
+            if (socket && socket.bufferedAmount > 0) {
+                return;
+            }
+
+            sendDrive();
+
+        }, KEEPALIVE_MS);
+
+    }
+
+}
+
+
+function stopMotor() {
+
+    currentDirection = "S";
+
+    if (keepalive) {
+
+        clearInterval(keepalive);
+
+        keepalive = null;
+
+    }
+
+    sendDrive();
+
+}
+
+
+// 方向鍵的「按下」外觀（鍵盤和滑鼠共用）
+
+function setPressed(name) {
+
+    for (const key of Object.keys(DIRECTIONS)) {
+
+        document.getElementById(key)
+            .classList.toggle("pressed", key === name);
+
+    }
+
+}
+
+
+// 放開所有按鍵並停車
+
+function releaseAll() {
+
+    heldKeys.length = 0;
+
+    activePointer = null;
+
+    setPressed(null);
+
+    stopMotor();
+
+}
+
+
+// ====================================
+// KEYBOARD CONTROL (W A S D + Space)
+// ====================================
+
+function applyKeyboardState() {
+
+    if (heldKeys.length === 0) {
+
+        setPressed(null);
+
+        stopMotor();
+
+        return;
+
+    }
+
+    // 同時按住多個鍵時，以最後按下的為準；
+    // 放開後回到還按著的那一個
+
+    const name = KEY_BINDINGS[heldKeys[heldKeys.length - 1]];
+
+    setPressed(name);
+
+    startMotor(name);
+
+}
+
+
+document.addEventListener("keydown", (event) => {
+
+    // 不攔截 Ctrl+W、Ctrl+S 之類的瀏覽器快捷鍵
+
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+    }
+
+    if (event.code === "Space") {
+
+        // 避免空白鍵「點擊」到目前有焦點的按鈕（例如吸塵器開關）
+
+        event.preventDefault();
+
+        document.getElementById("stop").classList.add("pressed");
+
+        if (!event.repeat) {
+            releaseAll();
+        }
+
+        return;
+
+    }
+
+    const name = KEY_BINDINGS[event.code];
+
+    if (!name) {
+        return;
+    }
+
+    event.preventDefault();
+
+    // 忽略按住不放時系統自動送出的重複 keydown
+
+    if (
+        event.repeat ||
+        heldKeys.includes(event.code) ||
+        activePointer !== null
+    ) {
+        return;
+    }
+
+    heldKeys.push(event.code);
+
+    applyKeyboardState();
+
+});
+
+
+document.addEventListener("keyup", (event) => {
+
+    if (event.code === "Space") {
+
+        event.preventDefault();
+
+        document.getElementById("stop").classList.remove("pressed");
+
+        return;
+
+    }
+
+    const index = heldKeys.indexOf(event.code);
+
+    if (index === -1) {
+        return;
+    }
+
+    event.preventDefault();
+
+    heldKeys.splice(index, 1);
+
+    applyKeyboardState();
+
+});
+
+
+// 切到別的視窗時收不到 keyup，所以直接停車
+
+window.addEventListener("blur", releaseAll);
+
+
+// ====================================
+// BUTTON EVENTS (mouse / touch)
+// ====================================
+
+function setupHoldButton(name) {
+
+    const button = document.getElementById(name);
+
+    button.addEventListener("pointerdown", (event) => {
+
+        if (activePointer !== null || heldKeys.length > 0) {
+            return;
+        }
+
+        event.preventDefault();
+
+        activePointer = event.pointerId;
+
+        button.setPointerCapture(event.pointerId);
+
+        setPressed(name);
+
+        startMotor(name);
+
+    });
+
+
+    function release(event) {
+
+        if (activePointer !== event.pointerId) {
+            return;
+        }
+
+        activePointer = null;
+
+        setPressed(null);
+
+        stopMotor();
+
+    }
+
+    button.addEventListener("pointerup", release);
+
+    button.addEventListener("pointercancel", release);
+
+    button.addEventListener("lostpointercapture", release);
+
+}
+
+
+setupHoldButton("forward");
+
+setupHoldButton("backward");
+
+setupHoldButton("left");
+
+setupHoldButton("right");
+
+
+document.getElementById("stop").addEventListener(
+    "click",
+    releaseAll
+);
+
+
+// ====================================
+// SPEED CONTROL
+// ====================================
+
+const speedSlider = document.getElementById("speed");
+
+speedSlider.addEventListener("input", () => {
+
+    speed = Number(speedSlider.value);
+
+    document.getElementById("speedValue").textContent =
+        speed;
+
+    if (currentDirection !== "S") {
+
+        sendDrive();
+
+    }
+
+});
+
+
+// ====================================
+// CLEANER CONTROL
+// 按鈕只送出「想要的狀態」；
+// 畫面上的 On / Off 以 Arduino 回報的為準。
+// ====================================
+
+document.getElementById("cleanerToggle")
+    .addEventListener("click", () => {
+
+        if (!arduinoOk) {
+
+            document.getElementById("cleanerState").textContent =
+                "Arduino is not responding";
+
+            return;
+
+        }
+
+        send({
+            type: "cleaner",
+            on: !cleanerOn
+        });
+
+    });
+
+
+function updateCleanerUI() {
+
+    const button =
+        document.getElementById("cleanerToggle");
+
+    button.textContent =
+        cleanerOn ? "Turn cleaner off" : "Turn cleaner on";
+
+    button.classList.toggle("cleaner-on", cleanerOn);
+
+    button.classList.toggle("cleaner-off", !cleanerOn);
+
+    document.getElementById("cleanerState").textContent =
+        cleanerOn ? "On" : "Off";
+
+}
+
+
+// ====================================
+// VIDEO (separate process)
+// ====================================
+
+const video = document.getElementById("video");
+
+function reloadVideo() {
+
+    video.src =
+        `http://${location.hostname}:${VIDEO_PORT}/stream?t=${Date.now()}`;
+
+}
+
+video.addEventListener("error", () => {
+
+    setTimeout(reloadVideo, 1000);
+
+});
+
+
+// ====================================
+// SYSTEM STATUS (pushed by the server 10 times a second)
+// ====================================
+
+function setIndicator(id, ok, text, detail = "") {
+
+    const element = document.getElementById(id);
+
+    element.textContent = text;
+
+    element.className = ok ? "connected" : "disconnected";
+
+    document.getElementById(id + "Detail").textContent = detail;
+
+}
+
+
+function renderStatus(status) {
+
+    // ---- Arduino ----
+
+    arduinoOk = status.arduino === "ok";
+
+    if (arduinoOk) {
+
+        setIndicator(
+            "arduinoStatus",
+            true,
+            "Connected",
+            status.latency_ms === null
+                ? ""
+                : `${status.latency_ms.toFixed(1)} ms, ${status.ack_hz} Hz`
+        );
+
+    } else if (status.arduino === "silent") {
+
+        setIndicator(
+            "arduinoStatus",
+            false,
+            "No reply",
+            "upload the new sketch"
+        );
+
+    } else {
+
+        setIndicator("arduinoStatus", false, "Disconnected");
+
+    }
+
+    // ---- Arduino 回報的實際狀態 ----
+
+    if (arduinoOk && status.applied) {
+
+        const applied = status.applied;
+
+        document.getElementById("motorState").textContent =
+            applied.dir === "S"
+                ? "Stopped"
+                : `${COMMAND_LABELS[applied.dir]} at ${applied.speed}`;
+
+        cleanerOn = applied.cleaner;
+
+        updateCleanerUI();
+
+    } else {
+
+        document.getElementById("motorState").textContent =
+            "No reply from Arduino";
+
+        document.getElementById("cleanerState").textContent =
+            "No reply from Arduino";
+
+    }
+
+    // ---- Arduino 意外重開機 ----
+
+    const warning = document.getElementById("resetWarning");
+
+    warning.hidden = status.resets === 0;
+
+    if (status.resets > 0) {
+
+        warning.textContent =
+            `Arduino restarted ${status.resets} time(s) by itself. ` +
+            "Check the motor power supply.";
+
+    }
+
+    // ---- Webcam ----
+
+    const online = status.video.online;
+
+    const fps =
+        online && typeof status.video.fps === "number"
+            ? `${status.video.fps} fps`
+            : "";
+
+    setIndicator(
+        "cameraStatus",
+        online,
+        online ? "Connected" : "Disconnected",
+        fps
+    );
+
+    setIndicator(
+        "cameraStatus2",
+        online,
+        online ? "Connected" : "Disconnected",
+        fps
+    );
+
+    // 攝影機恢復時重新連線影像
+
+    if (online && !videoWasOnline) {
+        reloadVideo();
+    }
+
+    videoWasOnline = online;
+
+}
+
+
+// ====================================
+// INITIALIZE
+// ====================================
+
+reloadVideo();
+
+connect();
+
+
+// ====================================
+// STOP WHEN TAB IS HIDDEN
+// ====================================
+
+document.addEventListener("visibilitychange", () => {
+
+    if (document.hidden) {
+        releaseAll();
+    }
+
+});
+
+
+window.addEventListener("pagehide", releaseAll);
+
+</script>
+
+</body>
+</html>
